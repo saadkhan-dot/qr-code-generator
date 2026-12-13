@@ -1,0 +1,345 @@
+import { buildUpiPayload, buildVcardPayload, buildWifiPayload } from './qr-payloads.js';
+
+const HAS_SCHEME_REGEX = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
+const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_CHARS_REGEX = /^[+\d\s().-]+$/;
+const GOOGLE_DOMAIN_REGEX = /^(?:www\.|maps\.|search\.)?google\.[a-z]{2,}(?:\.[a-z]{2})?$/i;
+const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z0-9]{2,64}$/;
+const UPI_AMOUNT_REGEX = /^\d+(?:\.\d{1,2})?$/;
+
+export const MAX_UPI_NOTE_LENGTH = 80;
+
+const MAX_CAPACITY_BY_EC = {
+  M: { Numeric: 5596, Alphanumeric: 3391, Byte: 2331 },
+  H: { Numeric: 3057, Alphanumeric: 1852, Byte: 1273 },
+};
+
+const BYTE_CAPACITY_M = [
+  14, 26, 42, 62, 84, 106, 122, 152, 180, 213,
+  251, 287, 331, 362, 412, 450, 504, 560, 624, 666,
+  711, 779, 857, 911, 997, 1059, 1125, 1190, 1264, 1370,
+  1452, 1538, 1628, 1722, 1809, 1911, 1989, 2099, 2213, 2331,
+];
+
+const BYTE_CAPACITY_H = [
+  7, 14, 24, 34, 44, 58, 64, 84, 98, 119,
+  137, 155, 177, 194, 220, 250, 280, 310, 338, 382,
+  403, 439, 461, 511, 535, 593, 625, 658, 698, 742,
+  790, 842, 898, 958, 983, 1051, 1093, 1139, 1219, 1273,
+];
+
+function isValidHostname(hostname) {
+  if (!hostname || hostname.includes('..')) return false;
+  if (hostname === 'localhost') return true;
+  if (IPV4_REGEX.test(hostname)) {
+    return hostname.split('.').every((octet) => Number(octet) <= 255);
+  }
+  const parts = hostname.split('.');
+  if (parts.length < 2) return false;
+  const tld = parts[parts.length - 1];
+  if (!/^[a-zA-Z]{2,}$/.test(tld)) return false;
+  return parts.every((part) => /^[a-zA-Z0-9-]+$/.test(part) && !part.startsWith('-') && !part.endsWith('-'));
+}
+
+export function validateUrlInput(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    return { isValid: false, isEmpty: true, normalizedValue: '' };
+  }
+  if (/\s/.test(trimmed)) {
+    return { isValid: false, isEmpty: false, normalizedValue: '', error: 'URLs cannot contain spaces.' };
+  }
+  const hadProtocol = HAS_SCHEME_REGEX.test(trimmed);
+  const candidate = hadProtocol ? trimmed : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Only http:// and https:// URLs are supported.' };
+    }
+    if (!isValidHostname(parsed.hostname)) {
+      return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid domain name (for example, example.com).' };
+    }
+    return {
+      isValid: true,
+      isEmpty: false,
+      normalizedValue: candidate,
+      notice: hadProtocol ? undefined : 'Added https:// automatically',
+    };
+  } catch {
+    return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid URL (for example, https://example.com).' };
+  }
+}
+
+export function validateTextInput(raw) {
+  const value = String(raw ?? '');
+  if (value.trim().length === 0) {
+    return { isValid: false, isEmpty: true, normalizedValue: '' };
+  }
+  return { isValid: true, isEmpty: false, normalizedValue: value };
+}
+
+export function validateWifiInput(input) {
+  const trimmedSsid = input.ssid.trim();
+  const hasPassword = input.password.length > 0;
+  const requiresPassword = input.security !== 'nopass';
+
+  if (!trimmedSsid && !hasPassword) {
+    return { isValid: false, isEmpty: true, normalizedValue: '' };
+  }
+
+  const fieldErrors = {};
+  if (!trimmedSsid) fieldErrors.ssid = 'Network name (SSID) is required.';
+  if (requiresPassword && !hasPassword) fieldErrors.password = 'Password is required for secured networks.';
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      isValid: false,
+      isEmpty: false,
+      normalizedValue: '',
+      fieldErrors,
+      error: fieldErrors.ssid ?? fieldErrors.password,
+    };
+  }
+
+  return { isValid: true, isEmpty: false, normalizedValue: buildWifiPayload(input) };
+}
+
+export function validateVcardInput(input) {
+  const allEmpty = Object.values(input).every((v) => v.trim() === '');
+  if (allEmpty) {
+    return { isValid: false, isEmpty: true, normalizedValue: '' };
+  }
+
+  const fieldErrors = {};
+  const hasName = input.firstName.trim().length > 0 || input.lastName.trim().length > 0;
+  if (!hasName) fieldErrors.name = 'Enter at least a first name or last name.';
+
+  if (input.phone.trim()) {
+    const trimmedPhone = input.phone.trim();
+    const digits = (trimmedPhone.match(/\d/g) ?? []).length;
+    if (!PHONE_CHARS_REGEX.test(trimmedPhone) || digits < 3) {
+      fieldErrors.phone = 'Enter a valid phone number (at least 3 digits).';
+    }
+  }
+
+  if (input.email.trim() && !EMAIL_REGEX.test(input.email.trim())) {
+    fieldErrors.email = 'Enter a valid email address.';
+  }
+
+  let normalizedWebsite = '';
+  if (input.website.trim()) {
+    const urlCheck = validateUrlInput(input.website);
+    if (!urlCheck.isValid) {
+      fieldErrors.website = urlCheck.error ?? 'Enter a valid website URL.';
+    } else {
+      normalizedWebsite = urlCheck.normalizedValue;
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      isValid: false,
+      isEmpty: false,
+      normalizedValue: '',
+      fieldErrors,
+      error: Object.values(fieldErrors)[0],
+    };
+  }
+
+  return { isValid: true, isEmpty: false, normalizedValue: buildVcardPayload(input, normalizedWebsite) };
+}
+
+export function validateGoogleReviewUrl(raw) {
+  const baseResult = validateUrlInput(raw);
+  if (!baseResult.isValid) return baseResult;
+
+  try {
+    const parsed = new URL(baseResult.normalizedValue);
+    const host = parsed.hostname.toLowerCase();
+    const isGoogle =
+      host === 'g.page' ||
+      host.endsWith('.g.page') ||
+      host === 'maps.app.goo.gl' ||
+      (host === 'goo.gl' && parsed.pathname.toLowerCase().startsWith('/maps')) ||
+      GOOGLE_DOMAIN_REGEX.test(host);
+
+    if (!isGoogle) {
+      return {
+        isValid: false,
+        isEmpty: false,
+        normalizedValue: '',
+        error:
+          'Enter a valid Google Maps or Google Business Profile review link (e.g., g.page/r/.../review, maps.app.goo.gl/..., or search.google.com/local/writereview?placeid=...).',
+      };
+    }
+
+    return baseResult;
+  } catch {
+    return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid Google review link.' };
+  }
+}
+
+export function validateUpiInput(input) {
+  const allEmpty = Object.values(input).every((v) => v.trim() === '');
+  if (allEmpty) {
+    return { isValid: false, isEmpty: true, normalizedValue: '' };
+  }
+
+  const fieldErrors = {};
+  const trimmedVpa = input.vpa.trim();
+  if (!trimmedVpa) {
+    fieldErrors.vpa = 'UPI ID (VPA) is required.';
+  } else if (!UPI_VPA_REGEX.test(trimmedVpa)) {
+    fieldErrors.vpa = 'Enter a valid UPI ID format (e.g., name@bank).';
+  }
+
+  if (!input.payeeName.trim()) {
+    fieldErrors.payeeName = 'Payee / Business Name is required.';
+  }
+
+  const trimmedAmt = input.amount.trim();
+  if (trimmedAmt) {
+    if (!UPI_AMOUNT_REGEX.test(trimmedAmt)) {
+      fieldErrors.amount = 'Enter a positive amount with up to 2 decimal places (e.g., 100 or 49.50).';
+    } else if (!Number.isFinite(Number(trimmedAmt)) || Number(trimmedAmt) <= 0) {
+      fieldErrors.amount = 'Amount must be greater than 0.';
+    }
+  }
+
+  if (input.note.trim().length > MAX_UPI_NOTE_LENGTH) {
+    fieldErrors.note = `Transaction note must be ${MAX_UPI_NOTE_LENGTH} characters or fewer.`;
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      isValid: false,
+      isEmpty: false,
+      normalizedValue: '',
+      fieldErrors,
+      error: Object.values(fieldErrors)[0],
+    };
+  }
+
+  return { isValid: true, isEmpty: false, normalizedValue: buildUpiPayload(input) };
+}
+
+export function getQrEncodingMode(data) {
+  if (/^[0-9]*$/.test(data)) return 'Numeric';
+  if (/^[0-9A-Z $%*+\-./:]*$/.test(data)) return 'Alphanumeric';
+  return 'Byte';
+}
+
+export function validateQrCapacity(data, errorCorrectionLevel) {
+  const mode = getQrEncodingMode(data);
+  const encodedLength = mode === 'Byte' ? new TextEncoder().encode(data).length : data.length;
+  const maxCapacity = MAX_CAPACITY_BY_EC[errorCorrectionLevel][mode];
+
+  if (encodedLength <= maxCapacity) {
+    return { fits: true, mode, encodedLength, maxCapacity, errorCorrectionLevel };
+  }
+
+  const unit = mode === 'Byte' ? 'bytes' : 'characters';
+  const fitsAtDefaultEc = encodedLength <= MAX_CAPACITY_BY_EC.M[mode];
+  const error =
+    errorCorrectionLevel === 'H' && fitsAtDefaultEc
+      ? `Content exceeds QR capacity with a logo enabled (${encodedLength} / ${maxCapacity} ${unit} at High error correction). Shorten the content or remove the logo.`
+      : `Content exceeds maximum QR code capacity (${encodedLength} / ${maxCapacity} ${unit}). Shorten the input to generate a QR code.`;
+
+  return { fits: false, mode, encodedLength, maxCapacity, errorCorrectionLevel, error };
+}
+
+export function normalizeHexColor(input) {
+  const trimmed = String(input || '').trim();
+  const fullMatch = /^#?([0-9a-fA-F]{6})$/.exec(trimmed);
+  if (fullMatch) return `#${fullMatch[1].toLowerCase()}`;
+  const shortMatch = /^#?([0-9a-fA-F]{3})$/.exec(trimmed);
+  if (shortMatch) {
+    const [r, g, b] = shortMatch[1].toLowerCase().split('');
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return null;
+}
+
+function linearizeChannel(c) {
+  const srgb = c / 255;
+  return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+}
+
+export function getRelativeLuminance(hexColor) {
+  const normalized = normalizeHexColor(hexColor);
+  if (!normalized) return null;
+  const r = parseInt(normalized.slice(1, 3), 16);
+  const g = parseInt(normalized.slice(3, 5), 16);
+  const b = parseInt(normalized.slice(5, 7), 16);
+  return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
+}
+
+export function assessContrast(fg, bg) {
+  const fgLum = getRelativeLuminance(fg);
+  const bgLum = getRelativeLuminance(bg);
+  if (fgLum === null || bgLum === null) {
+    return { contrastRatio: 1, isReversed: false, level: 'poor', warnings: ['Invalid foreground or background color value.'] };
+  }
+  const lighter = Math.max(fgLum, bgLum);
+  const darker = Math.min(fgLum, bgLum);
+  const contrastRatio = Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+  const isReversed = fgLum > bgLum;
+  const warnings = [];
+
+  if (isReversed) {
+    warnings.push('Foreground is lighter than background. Many QR scanners fail on inverted colors; use a dark foreground on a light background.');
+  }
+
+  let level = 'good';
+  if (contrastRatio < 3) {
+    level = 'poor';
+    warnings.push(`Very low contrast (${contrastRatio}:1). Colors are too similar and may fail to scan. Use a dark foreground on a light background.`);
+  } else if (contrastRatio < 4.5) {
+    level = 'caution';
+    warnings.push(`Moderate contrast (${contrastRatio}:1). Scanning may be unreliable in dim light or on printed materials.`);
+  } else if (isReversed) {
+    level = 'caution';
+  }
+
+  return { contrastRatio, isReversed, level, warnings };
+}
+
+export function calculateQrMetrics(data, errorCorrectionLevel, sizePx) {
+  const byteLength = new TextEncoder().encode(data).length;
+  const table = errorCorrectionLevel === 'H' ? BYTE_CAPACITY_H : BYTE_CAPACITY_M;
+  let version = 40;
+  for (let i = 0; i < table.length; i++) {
+    if (byteLength <= table[i]) {
+      version = i + 1;
+      break;
+    }
+  }
+  const moduleCount = 4 * version + 17;
+  const marginPx = Math.ceil((4 * sizePx) / (moduleCount + 8));
+  const moduleSizePx = Number(((sizePx - 2 * marginPx) / moduleCount).toFixed(2));
+  return { version, moduleCount, marginPx, moduleSizePx };
+}
+
+export function assessQrReliability(data, customization, exportResolution) {
+  const contrast = assessContrast(customization.foregroundColor, customization.backgroundColor);
+  const ecLevel = customization.logo ? 'H' : 'M';
+  const metrics = calculateQrMetrics(data, ecLevel, exportResolution);
+  const warnings = [...contrast.warnings];
+
+  if (metrics.version >= 10) {
+    warnings.push(`This QR code holds a lot of data (Version ${metrics.version}, ${metrics.moduleCount}×${metrics.moduleCount} grid), making the squares tiny. Shorten your text or export at 2048 px or SVG for sharper printing.`);
+  }
+  if (metrics.moduleSizePx < 8) {
+    warnings.push(`At ${exportResolution} × ${exportResolution} px, each QR square is only ~${metrics.moduleSizePx} px wide. Choose 1024 px, 2048 px, or SVG so phone cameras can focus easily.`);
+  }
+  if (customization.logo && customization.logo.sizePercent >= 18) {
+    warnings.push(`Your center logo covers ${customization.logo.sizePercent}% of the code. If scanning feels slow, reduce the logo size toward 15%.`);
+  }
+  if (customization.dotStyle !== 'square' && (customization.logo !== null || metrics.version >= 8)) {
+    warnings.push('Rounded or dotted shapes combined with a logo or dense text can lower camera tolerance. Switch to Square dots or test with a phone before printing.');
+  }
+
+  return { contrast, metrics, warnings };
+}

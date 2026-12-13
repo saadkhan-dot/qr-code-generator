@@ -1,0 +1,147 @@
+/* Tablet & Mobile (<= 1120px): stacked single column in exact priority order */
+@media (max-width: 1120px) {
+  .studio-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .studio-editor,
+  .studio-preview {
+    display: contents;
+  }
+
+  .studio-nav {
+    order: 1;
+    position: static;
+    padding: 12px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .editor-card {
+    order: 2;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .mode-card {
+    order: 3;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .preview-card {
+    order: 4;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .custom-card {
+    order: 5;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .export-card {
+    order: 6;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .studio-nav .section-eyebrow {
+    display: none;
+  }
+
+  .type-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 8px;
+  }
+
+  .type-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .type-nav-btn {
+    width: auto;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    background: #ffffff;
+  }
+
+  .studio-preview {
+    position: static;
+  }
+}
+
+/* Mobile (<= 640px) */
+@media (max-width: 640px) {
+  .studio-header-inner {
+    padding: 12px 16px;
+  }
+
+  .header-meta {
+    display: none;
+  }
+
+  .studio-shell {
+    padding: 16px 14px 36px;
+  }
+
+  .editor-card,
+  .mode-card,
+  .custom-card,
+  .preview-card,
+  .export-card {
+    padding: 18px 16px;
+  }
+
+  .seg-btn,
+  .opt-btn,
+  .btn-primary,
+  .btn-secondary {
+    min-height: 42px;
+  }
+
+  .cat-pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .field-grid-2,
+  .color-grid,
+  .export-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .themes-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .option-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gallery-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mode-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .segmented {
+    width: 100%;
+  }
+
+  .segmented .seg-btn {
+    flex: 1;
+    text-align: center;
+  }
+}
