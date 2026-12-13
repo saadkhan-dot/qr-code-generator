@@ -112,6 +112,8 @@ const state = {
 };
 
 const els = {
+  themeToggleBtn: document.getElementById('theme-toggle-btn'),
+  themeToggleLabel: document.getElementById('theme-toggle-label'),
   nav: document.getElementById('qr-type-nav'),
   heading: document.getElementById('type-heading'),
   description: document.getElementById('type-description'),
@@ -1599,6 +1601,30 @@ function bindStaticEvents() {
   els.exportCardJpgBtn.addEventListener('click', () => handleCardExport('jpg'));
   els.exportCardWebpBtn.addEventListener('click', () => handleCardExport('webp'));
   els.exportCardSvgBtn.addEventListener('click', () => handleCardExport('svg'));
+
+  function syncThemeUi(theme) {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.setAttribute('aria-pressed', String(isDark));
+    }
+    if (els.themeToggleLabel) {
+      els.themeToggleLabel.textContent = isDark ? 'Light' : 'Dark';
+    }
+  }
+
+  syncThemeUi(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      const next = current === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('qr-studio-theme', next);
+      } catch {}
+      syncThemeUi(next);
+    });
+  }
 }
 
 renderNav();
