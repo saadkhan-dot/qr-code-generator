@@ -245,7 +245,7 @@ declare(strict_types=1);
             <span id="preview-status-pill" class="status-pill status-idle">Waiting for input</span>
           </div>
 
-          <div class="preview-stage">
+          <div id="preview-stage" class="preview-stage" hidden>
             <div id="upi-card-shell" class="upi-card-shell">
               <div id="upi-card-header" class="upi-card-header" hidden>
                 <div id="upi-card-logo-wrap" class="upi-card-logo-wrap" hidden>
@@ -390,9 +390,6 @@ declare(strict_types=1);
                 <div class="upi-card-divider"></div>
                 <p class="review-card-subfooter">Scan to view the full message.</p>
               </div>
-            </div>
-            <div id="qr-preview-placeholder" class="qr-placeholder">
-              Enter valid details on the left to generate your QR code automatically.
             </div>
           </div>
 

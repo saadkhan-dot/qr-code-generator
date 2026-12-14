@@ -28,24 +28,25 @@ export function buildVcardPayload(input, normalizedWebsite) {
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
   const fullName = [firstName, lastName].filter(Boolean).join(' ');
+  const org = input.organization.trim();
+  const title = input.jobTitle.trim();
+  const phone = input.phone.trim();
+  const email = input.email.trim();
+  const displayFn = fullName || org || phone || email;
 
   const lines = [
     'BEGIN:VCARD',
     'VERSION:3.0',
     `N:${escapeVcardValue(lastName)};${escapeVcardValue(firstName)};;;`,
-    `FN:${escapeVcardValue(fullName)}`,
+    `FN:${escapeVcardValue(displayFn)}`,
   ];
 
-  const org = input.organization.trim();
   if (org) lines.push(`ORG:${escapeVcardValue(org)}`);
 
-  const title = input.jobTitle.trim();
   if (title) lines.push(`TITLE:${escapeVcardValue(title)}`);
 
-  const phone = input.phone.trim();
   if (phone) lines.push(`TEL;TYPE=CELL:${phone}`);
 
-  const email = input.email.trim();
   if (email) lines.push(`EMAIL;TYPE=INTERNET:${escapeVcardValue(email)}`);
 
   const website = normalizedWebsite ?? input.website.trim();

@@ -113,8 +113,14 @@ export function validateVcardInput(input) {
   }
 
   const fieldErrors = {};
-  const hasName = input.firstName.trim().length > 0 || input.lastName.trim().length > 0;
-  if (!hasName) fieldErrors.name = 'Enter at least a first name or last name.';
+  const hasCoreIdentity =
+    input.firstName.trim().length > 0 ||
+    input.lastName.trim().length > 0 ||
+    input.phone.trim().length > 0 ||
+    input.email.trim().length > 0;
+  if (!hasCoreIdentity) {
+    fieldErrors.identity = 'Enter at least one of First Name, Last Name, Phone, or Email.';
+  }
 
   if (input.phone.trim()) {
     const trimmedPhone = input.phone.trim();
@@ -189,9 +195,10 @@ export function validateUpiInput(input) {
 
   const fieldErrors = {};
   const trimmedVpa = input.vpa.trim();
+  const vpaLocal = trimmedVpa.split('@')[0] || '';
   if (!trimmedVpa) {
     fieldErrors.vpa = 'UPI ID (VPA) is required.';
-  } else if (!UPI_VPA_REGEX.test(trimmedVpa)) {
+  } else if (!UPI_VPA_REGEX.test(trimmedVpa) || /^\.|\.$|\.\./.test(vpaLocal)) {
     fieldErrors.vpa = 'Enter a valid UPI ID format (e.g., name@bank).';
   }
 

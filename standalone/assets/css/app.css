@@ -298,6 +298,12 @@ textarea {
   color: var(--text-muted);
 }
 
+.form-legend {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .input-text,
 .input-select,
 .input-textarea,
@@ -817,13 +823,6 @@ textarea {
 .qr-mount svg {
   max-width: 100%;
   height: auto;
-}
-
-.qr-placeholder {
-  padding: 24px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-muted);
 }
 
 .preview-caption {

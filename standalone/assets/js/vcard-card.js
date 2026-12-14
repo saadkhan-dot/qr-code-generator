@@ -26,12 +26,12 @@ export async function buildVcardCardSvg(
 ) {
   const firstName = String(vcardInput?.firstName ?? '').trim();
   const lastName = String(vcardInput?.lastName ?? '').trim();
-  const fullName = [firstName, lastName].filter(Boolean).join(' ');
   const jobTitle = String(vcardInput?.jobTitle ?? '').trim();
   const organization = String(vcardInput?.organization ?? '').trim();
   const phone = String(vcardInput?.phone ?? '').trim();
   const email = String(vcardInput?.email ?? '').trim();
   const website = String(vcardInput?.website ?? '').trim();
+  const fullName = [firstName, lastName].filter(Boolean).join(' ') || organization || phone || email;
   const logoUrl = customization?.logo?.dataUrl || '';
 
   const { viewBox: qrViewBox, innerMarkup: qrInnerMarkup } = await generateNestedQrSvg(

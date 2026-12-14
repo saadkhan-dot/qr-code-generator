@@ -106,6 +106,7 @@ const state = {
   logoTab: 'gallery',
   logoCategory: 'All',
   logoSearch: '',
+  isGenerating: false,
   isExporting: false,
   renderError: null,
   lastValidation: { isValid: false, isEmpty: true, normalizedValue: '' },
@@ -212,8 +213,8 @@ const els = {
   textCardIntroPreview: document.getElementById('text-card-intro-preview'),
   textCardFooter: document.getElementById('text-card-footer'),
   textCardSnippet: document.getElementById('text-card-snippet'),
+  previewStage: document.getElementById('preview-stage'),
   previewMount: document.getElementById('qr-preview-mount'),
-  previewPlaceholder: document.getElementById('qr-preview-placeholder'),
   previewCaption: document.getElementById('qr-preview-caption'),
   previewMeta: document.getElementById('qr-preview-meta'),
   readabilityBox: document.getElementById('qr-readability-box'),
@@ -305,7 +306,8 @@ function getSafeCaption(validation) {
   }
   if (state.qrType === 'vcard') {
     const fullName = [state.vcardValue.firstName.trim(), state.vcardValue.lastName.trim()].filter(Boolean).join(' ');
-    return `Contact: ${fullName}`;
+    const fallback = state.vcardValue.organization.trim() || state.vcardValue.phone.trim() || state.vcardValue.email.trim();
+    return `Contact: ${fullName || fallback}`;
   }
   if (state.qrType === 'upi') {
     const amt = state.upiValue.amount.trim();
@@ -345,7 +347,11 @@ function hasAnyInput() {
 }
 
 function updateExportControls() {
-  const canExport = state.lastValidation.isValid && !state.renderError && !state.isExporting;
+  const canExport =
+    state.lastValidation.isValid &&
+    !state.renderError &&
+    !state.isExporting &&
+    !state.isGenerating;
   const cardMode = isAnyCardMode();
 
   els.upiCardExportSection.hidden = !cardMode;
@@ -523,9 +529,13 @@ function syncUpiCardPreview(isValid, effective) {
     els.vcardCardLogoWrap.hidden = true;
     els.vcardCardLogoImg.removeAttribute('src');
   } else {
-    const fullName = [state.vcardValue.firstName.trim(), state.vcardValue.lastName.trim()]
-      .filter(Boolean)
-      .join(' ');
+    const fullName =
+      [state.vcardValue.firstName.trim(), state.vcardValue.lastName.trim()]
+        .filter(Boolean)
+        .join(' ') ||
+      state.vcardValue.organization.trim() ||
+      state.vcardValue.phone.trim() ||
+      state.vcardValue.email.trim();
     const roleText = [state.vcardValue.jobTitle.trim(), state.vcardValue.organization.trim()]
       .filter(Boolean)
       .join(' • ');
@@ -642,12 +652,10 @@ function renderPreviewNow() {
   if (!validation.isValid) {
     previewController.clear();
     state.renderError = null;
+    state.isGenerating = false;
     syncUpiCardPreview(false, effective);
+    els.previewStage.hidden = true;
     els.previewMount.hidden = true;
-    els.previewPlaceholder.hidden = false;
-    els.previewPlaceholder.textContent = validation.isEmpty
-      ? 'Enter valid details on the left to generate your QR code automatically.'
-      : validation.error || 'Fix the input error to generate your QR code.';
     els.previewCaption.hidden = true;
     els.previewMeta.hidden = true;
     els.readabilityBox.hidden = true;
@@ -660,9 +668,10 @@ function renderPreviewNow() {
   try {
     previewController.render(validation.normalizedValue, effective);
     state.renderError = null;
+    state.isGenerating = false;
     syncUpiCardPreview(true, effective);
+    els.previewStage.hidden = false;
     els.previewMount.hidden = false;
-    els.previewPlaceholder.hidden = true;
 
     const caption = getSafeCaption(validation);
     els.previewCaption.textContent = caption;
@@ -690,10 +699,10 @@ function renderPreviewNow() {
   } catch {
     previewController.clear();
     state.renderError = 'Unable to render QR code for this input.';
+    state.isGenerating = false;
     syncUpiCardPreview(false, effective);
+    els.previewStage.hidden = true;
     els.previewMount.hidden = true;
-    els.previewPlaceholder.hidden = false;
-    els.previewPlaceholder.textContent = state.renderError;
     els.previewCaption.hidden = true;
     els.previewMeta.hidden = true;
     els.readabilityBox.hidden = true;
@@ -710,7 +719,20 @@ function schedulePreviewUpdate() {
   syncFormErrors(immediateValidation);
 
   if (!immediateValidation.isValid) {
+    previewController.clear();
+    syncUpiCardPreview(false, getEffectiveCustomization());
+    els.previewStage.hidden = true;
+    els.previewMount.hidden = true;
+    els.previewCaption.hidden = true;
+    els.previewMeta.hidden = true;
+    els.readabilityBox.hidden = true;
+    els.statusPill.textContent = immediateValidation.isEmpty ? 'Waiting for input' : 'Needs attention';
+    els.statusPill.className = `status-pill ${immediateValidation.isEmpty ? 'status-idle' : 'status-error'}`;
     state.lastValidation = immediateValidation;
+    state.isGenerating = false;
+    updateExportControls();
+  } else {
+    state.isGenerating = true;
     updateExportControls();
   }
 
@@ -736,15 +758,61 @@ function syncFormErrors(validation) {
     const msg = fieldErrors[key];
     el.textContent = msg || '';
     el.hidden = !msg;
+
+    if (key === 'identity') {
+      const groupIds = ['vcard-first-name', 'vcard-last-name', 'vcard-phone', 'vcard-email'];
+      groupIds.forEach((id) => {
+        const input = document.getElementById(id);
+        if (!input) return;
+        const base = input.dataset.baseDescribedby || '';
+        const fieldKey = id === 'vcard-phone' ? 'phone' : id === 'vcard-email' ? 'email' : '';
+        const hasSpecificErr = Boolean(fieldKey && fieldErrors[fieldKey]);
+        if (msg) {
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', [base, el.id].filter(Boolean).join(' '));
+        } else if (!hasSpecificErr) {
+          input.removeAttribute('aria-invalid');
+          if (base) input.setAttribute('aria-describedby', base);
+          else input.removeAttribute('aria-describedby');
+        }
+      });
+    } else {
+      const targetInput = el.parentElement?.querySelector('input, select, textarea');
+      if (targetInput) {
+        const base = targetInput.dataset.baseDescribedby || '';
+        const hasIdentityErr = Boolean(fieldErrors.identity && targetInput.dataset.groupRequired === 'true');
+        if (msg) {
+          targetInput.setAttribute('aria-invalid', 'true');
+          targetInput.setAttribute('aria-describedby', [base, el.id].filter(Boolean).join(' '));
+        } else if (!hasIdentityErr) {
+          targetInput.removeAttribute('aria-invalid');
+          if (base) targetInput.setAttribute('aria-describedby', base);
+          else targetInput.removeAttribute('aria-describedby');
+        }
+      }
+    }
   });
 
-  if (!validation.isEmpty && validation.error && Object.keys(fieldErrors).length === 0) {
+  const singleInput = document.getElementById('qr-content-input');
+  const hasGeneralError = !validation.isEmpty && validation.error && Object.keys(fieldErrors).length === 0;
+  if (hasGeneralError) {
     els.generalError.textContent = validation.error;
     els.generalError.hidden = false;
+    if (singleInput) {
+      singleInput.setAttribute('aria-invalid', 'true');
+      singleInput.setAttribute('aria-describedby', els.generalError.id);
+    }
+  } else if (singleInput) {
+    singleInput.removeAttribute('aria-invalid');
+    singleInput.removeAttribute('aria-describedby');
   }
 }
 
-function makeField(labelText, inputEl, { required = false, optional = false, errorKey = '', extraRight = null } = {}) {
+function makeField(
+  labelText,
+  inputEl,
+  { required = false, groupRequired = false, optional = false, errorKey = '', baseDescribedBy = '', extraRight = null } = {}
+) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
 
@@ -755,16 +823,26 @@ function makeField(labelText, inputEl, { required = false, optional = false, err
   label.className = 'field-label';
   if (inputEl.id) label.htmlFor = inputEl.id;
   label.textContent = labelText + ' ';
-  if (required) {
+  if (required || groupRequired) {
     const star = document.createElement('span');
     star.className = 'req-star';
+    star.setAttribute('aria-hidden', 'true');
     star.textContent = '*';
     label.appendChild(star);
+    if (required) {
+      inputEl.setAttribute('aria-required', 'true');
+    } else {
+      inputEl.dataset.groupRequired = 'true';
+    }
   } else if (optional) {
     const opt = document.createElement('span');
     opt.className = 'opt-tag';
     opt.textContent = '(optional)';
     label.appendChild(opt);
+  }
+  if (baseDescribedBy) {
+    inputEl.dataset.baseDescribedby = baseDescribedBy;
+    inputEl.setAttribute('aria-describedby', baseDescribedBy);
   }
   head.appendChild(label);
   if (extraRight) head.appendChild(extraRight);
@@ -773,6 +851,7 @@ function makeField(labelText, inputEl, { required = false, optional = false, err
 
   if (errorKey) {
     const err = document.createElement('p');
+    err.id = `error-${errorKey}`;
     err.className = 'field-error';
     err.setAttribute('role', 'alert');
     err.setAttribute('data-error-for', errorKey);
@@ -802,7 +881,7 @@ function renderActiveForm() {
       schedulePreviewUpdate();
     });
     els.formContainer.appendChild(
-      makeField(state.qrType === 'google-review' ? 'Google Review Link' : 'Website URL', input)
+      makeField(state.qrType === 'google-review' ? 'Google Review Link' : 'Website URL', input, { required: true })
     );
 
     if (state.qrType === 'url') {
@@ -893,7 +972,7 @@ function renderActiveForm() {
       countSpan.textContent = `${state.textValue.length} chars`;
       schedulePreviewUpdate();
     });
-    els.formContainer.appendChild(makeField('Text Content', ta, { extraRight: countSpan }));
+    els.formContainer.appendChild(makeField('Text Content', ta, { required: true, extraRight: countSpan }));
 
     const textMetaGrid = document.createElement('div');
     textMetaGrid.className = 'form-grid-2';
@@ -1053,6 +1132,12 @@ function renderActiveForm() {
   }
 
   if (state.qrType === 'vcard') {
+    const legend = document.createElement('p');
+    legend.id = 'vcard-required-legend';
+    legend.className = 'form-legend';
+    legend.innerHTML = '<span class="req-star" aria-hidden="true">*</span> At least one of First Name, Last Name, Phone, or Email is required.';
+    els.formContainer.appendChild(legend);
+
     const nameGrid = document.createElement('div');
     nameGrid.className = 'field-grid-2';
     const fn = document.createElement('input');
@@ -1061,16 +1146,9 @@ function renderActiveForm() {
     const ln = document.createElement('input');
     ln.id = 'vcard-last-name'; ln.type = 'text'; ln.className = 'input-text'; ln.placeholder = 'Doe'; ln.value = state.vcardValue.lastName;
     ln.addEventListener('input', (e) => { state.vcardValue.lastName = e.target.value; schedulePreviewUpdate(); });
-    nameGrid.appendChild(makeField('First Name', fn));
-    nameGrid.appendChild(makeField('Last Name', ln));
+    nameGrid.appendChild(makeField('First Name', fn, { groupRequired: true, baseDescribedBy: 'vcard-required-legend' }));
+    nameGrid.appendChild(makeField('Last Name', ln, { groupRequired: true, baseDescribedBy: 'vcard-required-legend' }));
     els.formContainer.appendChild(nameGrid);
-
-    const nameErr = document.createElement('p');
-    nameErr.className = 'field-error';
-    nameErr.setAttribute('role', 'alert');
-    nameErr.setAttribute('data-error-for', 'name');
-    nameErr.hidden = true;
-    els.formContainer.appendChild(nameErr);
 
     const contactGrid = document.createElement('div');
     contactGrid.className = 'field-grid-2';
@@ -1080,9 +1158,17 @@ function renderActiveForm() {
     const em = document.createElement('input');
     em.id = 'vcard-email'; em.type = 'email'; em.className = 'input-text'; em.placeholder = 'jane@example.com'; em.value = state.vcardValue.email;
     em.addEventListener('input', (e) => { state.vcardValue.email = e.target.value; schedulePreviewUpdate(); });
-    contactGrid.appendChild(makeField('Phone', ph, { errorKey: 'phone' }));
-    contactGrid.appendChild(makeField('Email', em, { errorKey: 'email' }));
+    contactGrid.appendChild(makeField('Phone', ph, { groupRequired: true, baseDescribedBy: 'vcard-required-legend', errorKey: 'phone' }));
+    contactGrid.appendChild(makeField('Email', em, { groupRequired: true, baseDescribedBy: 'vcard-required-legend', errorKey: 'email' }));
     els.formContainer.appendChild(contactGrid);
+
+    const identityErr = document.createElement('p');
+    identityErr.id = 'error-vcard-identity';
+    identityErr.className = 'field-error';
+    identityErr.setAttribute('role', 'alert');
+    identityErr.setAttribute('data-error-for', 'identity');
+    identityErr.hidden = true;
+    els.formContainer.appendChild(identityErr);
 
     const orgGrid = document.createElement('div');
     orgGrid.className = 'field-grid-2';
@@ -1092,14 +1178,14 @@ function renderActiveForm() {
     const tit = document.createElement('input');
     tit.id = 'vcard-title'; tit.type = 'text'; tit.className = 'input-text'; tit.placeholder = 'Product Designer'; tit.value = state.vcardValue.jobTitle;
     tit.addEventListener('input', (e) => { state.vcardValue.jobTitle = e.target.value; schedulePreviewUpdate(); });
-    orgGrid.appendChild(makeField('Organization', org));
-    orgGrid.appendChild(makeField('Job Title', tit));
+    orgGrid.appendChild(makeField('Organization', org, { optional: true }));
+    orgGrid.appendChild(makeField('Job Title', tit, { optional: true }));
     els.formContainer.appendChild(orgGrid);
 
     const web = document.createElement('input');
     web.id = 'vcard-website'; web.type = 'url'; web.className = 'input-text'; web.placeholder = 'https://example.com'; web.value = state.vcardValue.website;
     web.addEventListener('input', (e) => { state.vcardValue.website = e.target.value; schedulePreviewUpdate(); });
-    els.formContainer.appendChild(makeField('Website', web, { errorKey: 'website' }));
+    els.formContainer.appendChild(makeField('Website', web, { optional: true, errorKey: 'website' }));
     return;
   }
 
@@ -1108,6 +1194,11 @@ function renderActiveForm() {
     noteBox.className = 'helper-box';
     noteBox.textContent = 'Customers can scan this static QR code to initiate a UPI payment in a compatible app. Syntax validation does not verify UPI ID ownership.';
     els.formContainer.appendChild(noteBox);
+
+    const legend = document.createElement('p');
+    legend.className = 'form-legend';
+    legend.innerHTML = '<span class="req-star" aria-hidden="true">*</span> Required field';
+    els.formContainer.appendChild(legend);
 
     const vpa = document.createElement('input');
     vpa.id = 'upi-vpa'; vpa.type = 'text'; vpa.className = 'input-text'; vpa.placeholder = 'merchant@upi'; vpa.value = state.upiValue.vpa;
@@ -1155,9 +1246,13 @@ function renderNav() {
       if (state.qrType === item.id) return;
       state.qrType = item.id;
       state.textValue = '';
+      state.urlCardOptions = INITIAL_URL_CARD_OPTIONS();
+      state.textCardOptions = INITIAL_TEXT_CARD_OPTIONS();
       state.wifiValue = INITIAL_WIFI();
+      state.wifiCardOptions = INITIAL_WIFI_CARD_OPTIONS();
       state.vcardValue = INITIAL_VCARD();
       state.upiValue = INITIAL_UPI();
+      state.reviewValue = INITIAL_REVIEW();
       renderNav();
       renderActiveForm();
       renderPreviewNow();
