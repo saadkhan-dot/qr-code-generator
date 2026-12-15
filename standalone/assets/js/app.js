@@ -759,36 +759,16 @@ function syncFormErrors(validation) {
     el.textContent = msg || '';
     el.hidden = !msg;
 
-    if (key === 'identity') {
-      const groupIds = ['vcard-first-name', 'vcard-last-name', 'vcard-phone', 'vcard-email'];
-      groupIds.forEach((id) => {
-        const input = document.getElementById(id);
-        if (!input) return;
-        const base = input.dataset.baseDescribedby || '';
-        const fieldKey = id === 'vcard-phone' ? 'phone' : id === 'vcard-email' ? 'email' : '';
-        const hasSpecificErr = Boolean(fieldKey && fieldErrors[fieldKey]);
-        if (msg) {
-          input.setAttribute('aria-invalid', 'true');
-          input.setAttribute('aria-describedby', [base, el.id].filter(Boolean).join(' '));
-        } else if (!hasSpecificErr) {
-          input.removeAttribute('aria-invalid');
-          if (base) input.setAttribute('aria-describedby', base);
-          else input.removeAttribute('aria-describedby');
-        }
-      });
-    } else {
-      const targetInput = el.parentElement?.querySelector('input, select, textarea');
-      if (targetInput) {
-        const base = targetInput.dataset.baseDescribedby || '';
-        const hasIdentityErr = Boolean(fieldErrors.identity && targetInput.dataset.groupRequired === 'true');
-        if (msg) {
-          targetInput.setAttribute('aria-invalid', 'true');
-          targetInput.setAttribute('aria-describedby', [base, el.id].filter(Boolean).join(' '));
-        } else if (!hasIdentityErr) {
-          targetInput.removeAttribute('aria-invalid');
-          if (base) targetInput.setAttribute('aria-describedby', base);
-          else targetInput.removeAttribute('aria-describedby');
-        }
+    const targetInput = el.parentElement?.querySelector('input, select, textarea');
+    if (targetInput) {
+      const base = targetInput.dataset.baseDescribedby || '';
+      if (msg) {
+        targetInput.setAttribute('aria-invalid', 'true');
+        targetInput.setAttribute('aria-describedby', [base, el.id].filter(Boolean).join(' '));
+      } else {
+        targetInput.removeAttribute('aria-invalid');
+        if (base) targetInput.setAttribute('aria-describedby', base);
+        else targetInput.removeAttribute('aria-describedby');
       }
     }
   });
@@ -1135,7 +1115,7 @@ function renderActiveForm() {
     const legend = document.createElement('p');
     legend.id = 'vcard-required-legend';
     legend.className = 'form-legend';
-    legend.innerHTML = '<span class="req-star" aria-hidden="true">*</span> At least one of First Name, Last Name, Phone, or Email is required.';
+    legend.innerHTML = '<span class="req-star" aria-hidden="true">*</span> Required field';
     els.formContainer.appendChild(legend);
 
     const nameGrid = document.createElement('div');
@@ -1146,8 +1126,8 @@ function renderActiveForm() {
     const ln = document.createElement('input');
     ln.id = 'vcard-last-name'; ln.type = 'text'; ln.className = 'input-text'; ln.placeholder = 'Doe'; ln.value = state.vcardValue.lastName;
     ln.addEventListener('input', (e) => { state.vcardValue.lastName = e.target.value; schedulePreviewUpdate(); });
-    nameGrid.appendChild(makeField('First Name', fn, { groupRequired: true, baseDescribedBy: 'vcard-required-legend' }));
-    nameGrid.appendChild(makeField('Last Name', ln, { groupRequired: true, baseDescribedBy: 'vcard-required-legend' }));
+    nameGrid.appendChild(makeField('First Name', fn, { required: true, errorKey: 'firstName' }));
+    nameGrid.appendChild(makeField('Last Name', ln, { required: true, errorKey: 'lastName' }));
     els.formContainer.appendChild(nameGrid);
 
     const contactGrid = document.createElement('div');
@@ -1158,17 +1138,9 @@ function renderActiveForm() {
     const em = document.createElement('input');
     em.id = 'vcard-email'; em.type = 'email'; em.className = 'input-text'; em.placeholder = 'jane@example.com'; em.value = state.vcardValue.email;
     em.addEventListener('input', (e) => { state.vcardValue.email = e.target.value; schedulePreviewUpdate(); });
-    contactGrid.appendChild(makeField('Phone', ph, { groupRequired: true, baseDescribedBy: 'vcard-required-legend', errorKey: 'phone' }));
-    contactGrid.appendChild(makeField('Email', em, { groupRequired: true, baseDescribedBy: 'vcard-required-legend', errorKey: 'email' }));
+    contactGrid.appendChild(makeField('Phone', ph, { required: true, errorKey: 'phone' }));
+    contactGrid.appendChild(makeField('Email', em, { required: true, errorKey: 'email' }));
     els.formContainer.appendChild(contactGrid);
-
-    const identityErr = document.createElement('p');
-    identityErr.id = 'error-vcard-identity';
-    identityErr.className = 'field-error';
-    identityErr.setAttribute('role', 'alert');
-    identityErr.setAttribute('data-error-for', 'identity');
-    identityErr.hidden = true;
-    els.formContainer.appendChild(identityErr);
 
     const orgGrid = document.createElement('div');
     orgGrid.className = 'field-grid-2';

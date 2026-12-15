@@ -3,11 +3,14 @@ import { buildUpiPayload, buildVcardPayload, buildWifiPayload } from './qr-paylo
 const HAS_SCHEME_REGEX = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
 const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_CHARS_REGEX = /^[+\d\s().-]+$/;
+const PHONE_CHARS_REGEX = /^\+?[\d\s()-]+$/;
 const GOOGLE_DOMAIN_REGEX = /^(?:www\.|maps\.|search\.)?google\.[a-z]{2,}(?:\.[a-z]{2})?$/i;
-const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z0-9]{2,64}$/;
+// VPA local part: 2-256 chars [a-zA-Z0-9._-], handle: 3-64 chars [a-zA-Z0-9.-] (rejects incomplete 1-2 char handles like @ic)
+const UPI_VPA_LOCAL_REGEX = /^[a-zA-Z0-9_](?:[a-zA-Z0-9._-]{0,254}[a-zA-Z0-9_])?$/;
+const UPI_VPA_HANDLE_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{1,62}[a-zA-Z0-9])$/;
 const UPI_AMOUNT_REGEX = /^\d+(?:\.\d{1,2})?$/;
 
+export const MAX_UPI_PAYEE_LENGTH = 80;
 export const MAX_UPI_NOTE_LENGTH = 80;
 
 const MAX_CAPACITY_BY_EC = {
@@ -106,6 +109,57 @@ export function validateWifiInput(input) {
   return { isValid: true, isEmpty: false, normalizedValue: buildWifiPayload(input) };
 }
 
+export function isValidEmailAddress(rawEmail) {
+  const email = String(rawEmail || '').trim();
+  if (!email || /\s/.test(email)) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || local.length > 64) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  if (!domain || domain.length > 253) return false;
+  if (domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  const tld = labels[labels.length - 1];
+  if (!/^[a-zA-Z]{2,}$/.test(tld)) return false;
+  return labels.every(
+    (label) => label.length > 0 && /^[a-zA-Z0-9-]+$/.test(label) && !label.startsWith('-') && !label.endsWith('-')
+  );
+}
+
+export function isValidPhoneNumber(rawPhone) {
+  const phone = String(rawPhone || '').trim();
+  if (!phone || !PHONE_CHARS_REGEX.test(phone)) return false;
+  const digits = (phone.match(/\d/g) ?? []).length;
+  if (digits < 7 || digits > 15) return false;
+  if (phone.endsWith('-') || /^\+?\s*-/.test(phone) || /--/.test(phone)) return false;
+  if (/\(\s*\)|\(\s*-|-\s*\)/.test(phone)) return false;
+
+  let parenDepth = 0;
+  for (const ch of phone) {
+    if (ch === '(') {
+      parenDepth++;
+      if (parenDepth > 1) return false;
+    } else if (ch === ')') {
+      parenDepth--;
+      if (parenDepth < 0) return false;
+    }
+  }
+  return parenDepth === 0;
+}
+
+export function isValidUpiVpa(rawVpa) {
+  const value = String(rawVpa || '').trim();
+  if (!value || /\s/.test(value)) return false;
+  const parts = value.split('@');
+  if (parts.length !== 2) return false;
+  const [local, handle] = parts;
+  if (!local || !handle) return false;
+  if (local.includes('..') || handle.includes('..')) return false;
+  return UPI_VPA_LOCAL_REGEX.test(local) && UPI_VPA_HANDLE_REGEX.test(handle);
+}
+
 export function validateVcardInput(input) {
   const allEmpty = Object.values(input).every((v) => v.trim() === '');
   if (allEmpty) {
@@ -113,24 +167,41 @@ export function validateVcardInput(input) {
   }
 
   const fieldErrors = {};
-  const hasCoreIdentity =
-    input.firstName.trim().length > 0 ||
-    input.lastName.trim().length > 0 ||
-    input.phone.trim().length > 0 ||
-    input.email.trim().length > 0;
-  if (!hasCoreIdentity) {
-    fieldErrors.identity = 'Enter at least one of First Name, Last Name, Phone, or Email.';
+  const trimmedFirst = input.firstName.trim();
+  const trimmedLast = input.lastName.trim();
+  const firstAlphaCount = (trimmedFirst.match(/\p{L}/gu) ?? []).length;
+  const lastAlphaCount = (trimmedLast.match(/\p{L}/gu) ?? []).length;
+  const combinedAlphaCount = firstAlphaCount + lastAlphaCount;
+
+  if (!trimmedFirst) {
+    fieldErrors.firstName = 'First Name is required.';
+  } else if (firstAlphaCount === 0) {
+    fieldErrors.firstName = 'First Name must contain alphabetic characters.';
+  } else if (firstAlphaCount < 2) {
+    fieldErrors.firstName = 'First Name must be at least 2 letters.';
   }
 
-  if (input.phone.trim()) {
-    const trimmedPhone = input.phone.trim();
-    const digits = (trimmedPhone.match(/\d/g) ?? []).length;
-    if (!PHONE_CHARS_REGEX.test(trimmedPhone) || digits < 3) {
-      fieldErrors.phone = 'Enter a valid phone number (at least 3 digits).';
-    }
+  if (!trimmedLast) {
+    fieldErrors.lastName = 'Last Name is required.';
+  } else if (lastAlphaCount === 0) {
+    fieldErrors.lastName = 'Last Name must contain alphabetic characters.';
+  } else if (lastAlphaCount < 2) {
+    fieldErrors.lastName = 'Last Name must be at least 2 letters.';
+  } else if (!fieldErrors.firstName && combinedAlphaCount <= 4) {
+    fieldErrors.lastName = 'Combined First and Last Name must contain more than 4 letters.';
   }
 
-  if (input.email.trim() && !EMAIL_REGEX.test(input.email.trim())) {
+  const trimmedPhone = input.phone.trim();
+  if (!trimmedPhone) {
+    fieldErrors.phone = 'Phone number is required.';
+  } else if (!isValidPhoneNumber(trimmedPhone)) {
+    fieldErrors.phone = 'Enter a valid phone number (7–15 digits).';
+  }
+
+  const trimmedEmail = input.email.trim();
+  if (!trimmedEmail) {
+    fieldErrors.email = 'Email address is required.';
+  } else if (!isValidEmailAddress(trimmedEmail)) {
     fieldErrors.email = 'Enter a valid email address.';
   }
 
@@ -195,15 +266,19 @@ export function validateUpiInput(input) {
 
   const fieldErrors = {};
   const trimmedVpa = input.vpa.trim();
-  const vpaLocal = trimmedVpa.split('@')[0] || '';
   if (!trimmedVpa) {
     fieldErrors.vpa = 'UPI ID (VPA) is required.';
-  } else if (!UPI_VPA_REGEX.test(trimmedVpa) || /^\.|\.$|\.\./.test(vpaLocal)) {
-    fieldErrors.vpa = 'Enter a valid UPI ID format (e.g., name@bank).';
+  } else if (!isValidUpiVpa(trimmedVpa)) {
+    fieldErrors.vpa = 'Enter a valid UPI ID format (e.g., name@okaxis or merchant@oksbi).';
   }
 
-  if (!input.payeeName.trim()) {
+  const trimmedPayee = input.payeeName.trim();
+  if (!trimmedPayee) {
     fieldErrors.payeeName = 'Payee / Business Name is required.';
+  } else if (trimmedPayee.length > MAX_UPI_PAYEE_LENGTH) {
+    fieldErrors.payeeName = `Payee / Business Name must be ${MAX_UPI_PAYEE_LENGTH} characters or fewer.`;
+  } else if (/[\u0000-\u001F\u007F]/.test(trimmedPayee) || !/\p{L}/u.test(trimmedPayee)) {
+    fieldErrors.payeeName = 'Enter a valid Payee / Business Name.';
   }
 
   const trimmedAmt = input.amount.trim();
