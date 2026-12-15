@@ -1,10 +1,10 @@
+import { IANA_DELEGATED_TLDS } from './iana-tlds.js';
 import { buildUpiPayload, buildVcardPayload, buildWifiPayload } from './qr-payloads.js';
 
 const HAS_SCHEME_REGEX = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
 const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_CHARS_REGEX = /^\+?[\d\s()-]+$/;
-const GOOGLE_DOMAIN_REGEX = /^(?:www\.|maps\.|search\.)?google\.[a-z]{2,}(?:\.[a-z]{2})?$/i;
 // VPA local part: 2-256 chars [a-zA-Z0-9._-], handle: 3-64 chars [a-zA-Z0-9.-] (rejects incomplete 1-2 char handles like @ic)
 const UPI_VPA_LOCAL_REGEX = /^[a-zA-Z0-9_](?:[a-zA-Z0-9._-]{0,254}[a-zA-Z0-9_])?$/;
 const UPI_VPA_HANDLE_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{1,62}[a-zA-Z0-9])$/;
@@ -33,16 +33,22 @@ const BYTE_CAPACITY_H = [
 ];
 
 function isValidHostname(hostname) {
-  if (!hostname || hostname.includes('..')) return false;
-  if (hostname === 'localhost') return true;
-  if (IPV4_REGEX.test(hostname)) {
-    return hostname.split('.').every((octet) => Number(octet) <= 255);
-  }
-  const parts = hostname.split('.');
+  if (!hostname || hostname.length > 253) return false;
+  if (hostname.includes('..') || hostname.includes('_') || /\s/.test(hostname)) return false;
+  const lower = hostname.toLowerCase();
+  if (lower === 'localhost' || lower.startsWith('[') || lower.includes(':')) return false;
+  if (IPV4_REGEX.test(lower)) return false;
+  if (lower.startsWith('.') || lower.endsWith('.')) return false;
+
+  const parts = lower.split('.');
   if (parts.length < 2) return false;
+  if (parts.some((part) => part.length === 0 || part.length > 63)) return false;
+  if (!parts.every((part) => /^[a-z0-9-]+$/.test(part) && !part.startsWith('-') && !part.endsWith('-'))) {
+    return false;
+  }
+
   const tld = parts[parts.length - 1];
-  if (!/^[a-zA-Z]{2,}$/.test(tld)) return false;
-  return parts.every((part) => /^[a-zA-Z0-9-]+$/.test(part) && !part.startsWith('-') && !part.endsWith('-'));
+  return IANA_DELEGATED_TLDS.has(tld);
 }
 
 export function validateUrlInput(raw) {
@@ -61,8 +67,14 @@ export function validateUrlInput(raw) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Only http:// and https:// URLs are supported.' };
     }
+    const rawAuthority = candidate.replace(/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//, '').split(/[/?#]/)[0];
+    const rawHost = rawAuthority.includes('@') ? rawAuthority.split('@').pop() : rawAuthority;
+    const rawHostWithoutPort = rawHost.replace(/:\d+$/, '');
+    if (rawHostWithoutPort.endsWith('.') || rawHostWithoutPort.includes('..') || rawHostWithoutPort.includes('_')) {
+      return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid public domain name (for example, example.com).' };
+    }
     if (!isValidHostname(parsed.hostname)) {
-      return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid domain name (for example, example.com).' };
+      return { isValid: false, isEmpty: false, normalizedValue: '', error: 'Enter a valid public domain with a recognized domain suffix (for example, example.com).' };
     }
     return {
       isValid: true,
@@ -177,18 +189,18 @@ export function validateVcardInput(input) {
     fieldErrors.firstName = 'First Name is required.';
   } else if (firstAlphaCount === 0) {
     fieldErrors.firstName = 'First Name must contain alphabetic characters.';
-  } else if (firstAlphaCount < 2) {
-    fieldErrors.firstName = 'First Name must be at least 2 letters.';
+  } else if (firstAlphaCount < 3) {
+    fieldErrors.firstName = 'First Name must be at least 3 letters.';
   }
 
   if (!trimmedLast) {
     fieldErrors.lastName = 'Last Name is required.';
   } else if (lastAlphaCount === 0) {
     fieldErrors.lastName = 'Last Name must contain alphabetic characters.';
-  } else if (lastAlphaCount < 2) {
-    fieldErrors.lastName = 'Last Name must be at least 2 letters.';
-  } else if (!fieldErrors.firstName && combinedAlphaCount <= 4) {
-    fieldErrors.lastName = 'Combined First and Last Name must contain more than 4 letters.';
+  } else if (lastAlphaCount < 3) {
+    fieldErrors.lastName = 'Last Name must be at least 3 letters.';
+  } else if (!fieldErrors.firstName && combinedAlphaCount < 6) {
+    fieldErrors.lastName = 'Combined First and Last Name must contain at least 6 letters.';
   }
 
   const trimmedPhone = input.phone.trim();
@@ -235,20 +247,21 @@ export function validateGoogleReviewUrl(raw) {
   try {
     const parsed = new URL(baseResult.normalizedValue);
     const host = parsed.hostname.toLowerCase();
-    const isGoogle =
-      host === 'g.page' ||
-      host.endsWith('.g.page') ||
-      host === 'maps.app.goo.gl' ||
-      (host === 'goo.gl' && parsed.pathname.toLowerCase().startsWith('/maps')) ||
-      GOOGLE_DOMAIN_REGEX.test(host);
+    const isShortReviewPath = host === 'g.page' && /^\/r\/[^/]+\/review\/?$/i.test(parsed.pathname);
+    const normalizedPath = parsed.pathname.replace(/\/+$/, '') || '/';
+    const placeId = parsed.searchParams.get('placeid')?.trim() || '';
+    const isPlaceIdReview =
+      host === 'search.google.com' &&
+      /^\/local\/writereview$/i.test(normalizedPath) &&
+      placeId.length > 0;
 
-    if (!isGoogle) {
+    if (!isShortReviewPath && !isPlaceIdReview) {
       return {
         isValid: false,
         isEmpty: false,
         normalizedValue: '',
         error:
-          'Enter a valid Google Maps or Google Business Profile review link (e.g., g.page/r/.../review, maps.app.goo.gl/..., or search.google.com/local/writereview?placeid=...).',
+          'Paste a complete Google review link (https://g.page/r/<token>/review or https://search.google.com/local/writereview?placeid=<id>).',
       };
     }
 
