@@ -69,8 +69,8 @@ function loadTrackingConfig(): ?array
         $candidates[] = $envPath;
     }
 
-    // Canonical account-home path outside public_html when deployed at public_html/saad/qr-tool/
-    $candidates[] = dirname(__DIR__, 4) . '/qr-studio-config.php';
+    // Canonical account-home path outside public_html when deployed at public_html/saad/qr-tool/standalone/lib/
+    $candidates[] = dirname(__DIR__, 5) . '/qr-studio-config.php';
 
     foreach ($candidates as $path) {
         if (!is_string($path) || $path === '') {
