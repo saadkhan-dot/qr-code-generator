@@ -171,6 +171,8 @@ try {
     }
 
     sendJson(404, ['ok' => false, 'error' => 'Unknown API action.']);
+} catch (RateLimitStorageException) {
+    sendJson(503, ['ok' => false, 'error' => 'Rate limiting is temporarily unavailable. Please try again later.']);
 } catch (Throwable) {
     sendJson(500, ['ok' => false, 'error' => 'Unable to process tracking request right now.']);
 }

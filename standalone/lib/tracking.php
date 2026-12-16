@@ -1,6 +1,66 @@
 <?php
 declare(strict_types=1);
 
+class RateLimitStorageException extends RuntimeException
+{
+}
+
+function isPathOutsideWebroot(string $resolvedPath): bool
+{
+    $normPath = str_replace('\\', '/', $resolvedPath);
+    if ($normPath === '' || preg_match('#(^|/)public_html(/|$)#i', $normPath) === 1) {
+        return false;
+    }
+
+    $appRoot = realpath(dirname(__DIR__));
+    if ($appRoot !== false) {
+        $normAppRoot = rtrim(str_replace('\\', '/', $appRoot), '/');
+        if ($normPath === $normAppRoot || str_starts_with($normPath, $normAppRoot . '/')) {
+            return false;
+        }
+    }
+
+    $docRootRaw = (string) ($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if ($docRootRaw !== '') {
+        $docRoot = realpath($docRootRaw);
+        if ($docRoot === false) {
+            return false;
+        }
+        $normDocRoot = rtrim(str_replace('\\', '/', $docRoot), '/');
+        if ($normDocRoot !== '' && ($normPath === $normDocRoot || str_starts_with($normPath, $normDocRoot . '/'))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function validateTrustedBaseUrl(string $rawBaseUrl): ?string
+{
+    $trimmed = rtrim(trim($rawBaseUrl), '/');
+    if ($trimmed === '' || strlen($trimmed) > 512 || preg_match('/[\x00-\x1F\x7F\s]/', $trimmed)) {
+        return null;
+    }
+
+    $parts = parse_url($trimmed);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return null;
+    }
+    if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+        return null;
+    }
+
+    $scheme = strtolower((string) $parts['scheme']);
+    $host = strtolower(trim((string) $parts['host'], '[]'));
+    $isLoopback = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+
+    if ($scheme !== 'https' && !($isLoopback && $scheme === 'http')) {
+        return null;
+    }
+
+    return $trimmed;
+}
+
 function loadTrackingConfig(): ?array
 {
     $candidates = [];
@@ -9,18 +69,30 @@ function loadTrackingConfig(): ?array
         $candidates[] = $envPath;
     }
 
-    // Outside public_html when deployed at public_html/saad/qr-tool/
+    // Canonical account-home path outside public_html when deployed at public_html/saad/qr-tool/
     $candidates[] = dirname(__DIR__, 4) . '/qr-studio-config.php';
-    $candidates[] = dirname(__DIR__, 3) . '/qr-studio-config.php';
-    $candidates[] = dirname(__DIR__, 2) . '/qr-studio-config.php';
 
     foreach ($candidates as $path) {
-        if (is_string($path) && $path !== '' && is_file($path) && is_readable($path)) {
-            $cfg = require $path;
-            if (is_array($cfg) && !empty($cfg['dsn'])) {
-                return $cfg;
-            }
+        if (!is_string($path) || $path === '') {
+            continue;
         }
+        $realPath = realpath($path);
+        if ($realPath === false || !is_file($realPath) || !is_readable($realPath)) {
+            continue;
+        }
+        if (!isPathOutsideWebroot($realPath)) {
+            continue;
+        }
+        $cfg = require $realPath;
+        if (!is_array($cfg) || empty($cfg['dsn'])) {
+            continue;
+        }
+        $trustedBaseUrl = validateTrustedBaseUrl((string) ($cfg['base_url'] ?? ''));
+        if ($trustedBaseUrl === null) {
+            continue;
+        }
+        $cfg['base_url'] = $trustedBaseUrl;
+        return $cfg;
     }
 
     return null;
@@ -160,19 +232,26 @@ function enforceRateLimit(array $config, string $actionKey, ?int $maxOverride = 
     $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $clientHash = hash('sha256', $actionKey . '|' . $clientIp);
     $dir = rtrim((string) ($config['rate_limit_dir'] ?? sys_get_temp_dir()), '/');
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0750, true);
+    if ($dir === '') {
+        throw new RateLimitStorageException('Rate limit directory is invalid.');
+    }
+    if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+        throw new RateLimitStorageException('Unable to create rate limit directory.');
     }
     $file = $dir . '/qr_studio_rl_' . $clientHash . '.json';
 
     $fp = @fopen($file, 'c+');
     if ($fp === false) {
-        return true;
+        throw new RateLimitStorageException('Unable to open rate limit storage.');
     }
+
+    $locked = false;
     try {
-        if (!flock($fp, LOCK_EX)) {
-            return true;
+        $locked = @flock($fp, LOCK_EX);
+        if (!$locked) {
+            throw new RateLimitStorageException('Unable to lock rate limit storage.');
         }
+
         $raw = stream_get_contents($fp);
         $now = time();
         $timestamps = [];
@@ -184,14 +263,16 @@ function enforceRateLimit(array $config, string $actionKey, ?int $maxOverride = 
             return false;
         }
         $timestamps[] = $now;
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, json_encode($timestamps));
-        fflush($fp);
+        $encoded = json_encode($timestamps);
+        if ($encoded === false || !ftruncate($fp, 0) || !rewind($fp) || fwrite($fp, $encoded) === false || !fflush($fp)) {
+            throw new RateLimitStorageException('Unable to persist rate limit state.');
+        }
         return true;
     } finally {
-        @flock($fp, LOCK_UN);
-        fclose($fp);
+        if ($locked) {
+            @flock($fp, LOCK_UN);
+        }
+        @fclose($fp);
     }
 }
 
@@ -215,15 +296,9 @@ function classifyDeviceCategory(string $userAgent): string
 
 function buildPublicRedirectUrl(array $config, string $token): string
 {
-    $base = rtrim((string) ($config['base_url'] ?? ''), '/');
-    if ($base === '') {
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ((int) ($_SERVER['SERVER_PORT'] ?? 80) === 443);
-        $scheme = $https ? 'https' : 'http';
-        $host = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
-        $port = (int) ($_SERVER['SERVER_PORT'] ?? ($https ? 443 : 80));
-        $portSuffix = (($https && $port !== 443) || (!$https && $port !== 80)) ? (':' . $port) : '';
-        $dir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
-        $base = $scheme . '://' . $host . $portSuffix . ($dir === '' ? '' : $dir);
+    $base = validateTrustedBaseUrl((string) ($config['base_url'] ?? ''));
+    if ($base === null) {
+        throw new RuntimeException('Trusted base_url is not configured.');
     }
     return $base . '/redirect.php?t=' . rawurlencode($token);
 }
