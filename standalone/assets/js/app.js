@@ -111,15 +111,6 @@ const state = {
   isExporting: false,
   renderError: null,
   lastValidation: { isValid: false, isEmpty: true, normalizedValue: '' },
-  tracking: {
-    enabled: false,
-    configured: false,
-    checked: false,
-    campaignName: '',
-    sourceChannel: '',
-    createdCampaign: null,
-    lastAnalytics: null,
-  },
 };
 
 const els = {
@@ -242,38 +233,6 @@ const els = {
   exportWebpBtn: document.getElementById('export-webp-btn'),
   exportSvgBtn: document.getElementById('export-svg-btn'),
   exportError: document.getElementById('export-error-msg'),
-  trackingPanel: document.getElementById('tracking-panel'),
-  trackModeStaticBtn: document.getElementById('track-mode-static'),
-  trackModeDynamicBtn: document.getElementById('track-mode-dynamic'),
-  trackingBody: document.getElementById('tracking-body'),
-  trackingHealthBanner: document.getElementById('tracking-health-banner'),
-  trackCampaignName: document.getElementById('track-campaign-name'),
-  trackSourceChannel: document.getElementById('track-source-channel'),
-  createTrackableBtn: document.getElementById('create-trackable-btn'),
-  trackCreateError: document.getElementById('track-create-error'),
-  trackCreatedBox: document.getElementById('track-created-box'),
-  trackCreatedUrl: document.getElementById('track-created-url'),
-  trackCreatedDest: document.getElementById('track-created-dest'),
-  trackCreatedSecret: document.getElementById('track-created-secret'),
-  trackCopyCredsBtn: document.getElementById('track-copy-creds-btn'),
-  trackSaveCredsBtn: document.getElementById('track-save-creds-btn'),
-  analyticsCsvBtn: document.getElementById('analytics-csv-btn'),
-  analyticsTokenInput: document.getElementById('analytics-token-input'),
-  analyticsSecretInput: document.getElementById('analytics-secret-input'),
-  analyticsFetchBtn: document.getElementById('analytics-fetch-btn'),
-  analyticsError: document.getElementById('analytics-error'),
-  analyticsResults: document.getElementById('analytics-results'),
-  statCampaignName: document.getElementById('stat-campaign-name'),
-  statSourceChannel: document.getElementById('stat-source-channel'),
-  statTotalScans: document.getElementById('stat-total-scans'),
-  statCreatedAt: document.getElementById('stat-created-at'),
-  statDestinationUrl: document.getElementById('stat-destination-url'),
-  statDevMobile: document.getElementById('stat-dev-mobile'),
-  statDevTablet: document.getElementById('stat-dev-tablet'),
-  statDevDesktop: document.getElementById('stat-dev-desktop'),
-  statDevUnknown: document.getElementById('stat-dev-unknown'),
-  analyticsDailyWrap: document.getElementById('analytics-daily-wrap'),
-  analyticsDailyBody: document.getElementById('analytics-daily-body'),
 };
 
 const previewController = new QrPreviewController(els.previewMount);
@@ -318,44 +277,6 @@ function isAnyCardMode() {
   );
 }
 
-function isTrackingSupportedType() {
-  return state.qrType === 'url' || state.qrType === 'google-review';
-}
-
-function renderTrackingPanel() {
-  const supported = isTrackingSupportedType();
-  els.trackingPanel.hidden = !supported;
-  if (!supported) return;
-
-  const activeDynamic = state.tracking.enabled;
-  els.trackModeStaticBtn.classList.toggle('is-active', !activeDynamic);
-  els.trackModeStaticBtn.setAttribute('aria-checked', String(!activeDynamic));
-  els.trackModeDynamicBtn.classList.toggle('is-active', activeDynamic);
-  els.trackModeDynamicBtn.setAttribute('aria-checked', String(activeDynamic));
-  els.trackingBody.hidden = !activeDynamic;
-
-  if (!activeDynamic) return;
-
-  if (state.tracking.checked && !state.tracking.configured) {
-    els.trackingHealthBanner.textContent = 'Scan tracking is not configured on this server yet. Static QR generation remains available.';
-    els.trackingHealthBanner.hidden = false;
-    els.createTrackableBtn.disabled = true;
-  } else {
-    els.trackingHealthBanner.hidden = true;
-    els.createTrackableBtn.disabled = false;
-  }
-
-  const created = state.tracking.createdCampaign;
-  if (created) {
-    els.trackCreatedBox.hidden = false;
-    els.trackCreatedUrl.textContent = created.trackingUrl;
-    els.trackCreatedDest.textContent = created.destinationUrl;
-    els.trackCreatedSecret.textContent = created.managementSecret;
-  } else {
-    els.trackCreatedBox.hidden = true;
-  }
-}
-
 function validateCurrentInput() {
   const effective = getEffectiveCustomization();
   const hasLogo = Boolean(effective.logo);
@@ -369,23 +290,6 @@ function validateCurrentInput() {
   else res = validateTextInput(state.textValue);
 
   if (!res.isValid || !res.normalizedValue) return res;
-
-  if (isTrackingSupportedType() && state.tracking.enabled) {
-    const created = state.tracking.createdCampaign;
-    if (!created || created.destinationUrl !== res.normalizedValue) {
-      return {
-        isValid: false,
-        isEmpty: false,
-        normalizedValue: '',
-        error: 'Click "Create Trackable QR" to generate a tracking link for this destination, or switch to Static QR.',
-      };
-    }
-    res = {
-      ...res,
-      normalizedValue: created.trackingUrl,
-      notice: `Tracking active (${created.campaignName} • ${created.sourceChannel}) — Destination: ${created.destinationUrl}`,
-    };
-  }
 
   const ecLevel = hasLogo ? 'H' : 'M';
   const capacity = validateQrCapacity(res.normalizedValue, ecLevel);
@@ -1325,12 +1229,8 @@ function renderNav() {
       state.vcardValue = INITIAL_VCARD();
       state.upiValue = INITIAL_UPI();
       state.reviewValue = INITIAL_REVIEW();
-      state.tracking.enabled = false;
-      state.tracking.createdCampaign = null;
-      els.trackCreateError.hidden = true;
       renderNav();
       renderActiveForm();
-      renderTrackingPanel();
       renderPreviewNow();
     });
     els.nav.appendChild(btn);
@@ -1499,10 +1399,7 @@ function bindStaticEvents() {
     state.vcardValue = INITIAL_VCARD();
     state.upiValue = INITIAL_UPI();
     state.reviewValue = INITIAL_REVIEW();
-    state.tracking.createdCampaign = null;
-    els.trackCreateError.hidden = true;
     renderActiveForm();
-    renderTrackingPanel();
     renderPreviewNow();
   });
 
@@ -1801,230 +1698,11 @@ function bindStaticEvents() {
       syncThemeUi(next);
     });
   }
-
-  // Tracking mode & campaign analytics wiring
-  els.trackModeStaticBtn.addEventListener('click', () => {
-    state.tracking.enabled = false;
-    els.trackCreateError.hidden = true;
-    renderTrackingPanel();
-    renderPreviewNow();
-  });
-
-  els.trackModeDynamicBtn.addEventListener('click', () => {
-    state.tracking.enabled = true;
-    els.trackCreateError.hidden = true;
-    renderTrackingPanel();
-    renderPreviewNow();
-  });
-
-  els.createTrackableBtn.addEventListener('click', async () => {
-    if (!isTrackingSupportedType()) return;
-    els.trackCreateError.hidden = true;
-    const destValidation =
-      state.qrType === 'google-review'
-        ? validateGoogleReviewUrl(state.textValue)
-        : validateUrlInput(state.textValue);
-    if (!destValidation.isValid) {
-      els.trackCreateError.textContent = destValidation.error || 'Enter a valid destination URL first.';
-      els.trackCreateError.hidden = false;
-      return;
-    }
-
-    const campaignName = els.trackCampaignName.value.trim();
-    const sourceChannel = els.trackSourceChannel.value.trim();
-    if (campaignName.length < 2) {
-      els.trackCreateError.textContent = 'Enter a campaign name (at least 2 characters).';
-      els.trackCreateError.hidden = false;
-      return;
-    }
-    if (sourceChannel.length < 2) {
-      els.trackCreateError.textContent = 'Enter a source / channel (e.g., Instagram, Printed Poster).';
-      els.trackCreateError.hidden = false;
-      return;
-    }
-
-    els.createTrackableBtn.disabled = true;
-    els.createTrackableBtn.textContent = 'Creating...';
-    try {
-      const resp = await fetch('./api.php?action=create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          qrType: state.qrType,
-          campaignName,
-          sourceChannel,
-          destinationUrl: destValidation.normalizedValue,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Unable to create trackable QR.');
-      }
-      state.tracking.createdCampaign = data;
-      els.analyticsTokenInput.value = data.token;
-      els.analyticsSecretInput.value = data.managementSecret;
-      renderTrackingPanel();
-      renderPreviewNow();
-    } catch (err) {
-      els.trackCreateError.textContent = err instanceof Error ? err.message : 'Unable to create trackable QR.';
-      els.trackCreateError.hidden = false;
-    } finally {
-      els.createTrackableBtn.disabled = false;
-      els.createTrackableBtn.textContent = 'Create Trackable QR';
-    }
-  });
-
-  function formatCampaignAccessText(c) {
-    return [
-      `Campaign: ${c.campaignName}`,
-      `Source / Channel: ${c.sourceChannel}`,
-      `QR Redirect URL: ${c.trackingUrl}`,
-      `Destination URL: ${c.destinationUrl}`,
-      `Token: ${c.token}`,
-      `Management Secret: ${c.managementSecret}`,
-      `Created: ${c.createdAt}`,
-      '',
-      'IMPORTANT: Keep your Management Secret safe. Losing it means losing access to this campaign\'s analytics.',
-    ].join('\n');
-  }
-
-  els.trackCopyCredsBtn.addEventListener('click', async () => {
-    if (!state.tracking.createdCampaign || !navigator.clipboard) return;
-    await navigator.clipboard.writeText(formatCampaignAccessText(state.tracking.createdCampaign));
-    els.trackCopyCredsBtn.textContent = 'Copied!';
-    window.setTimeout(() => { els.trackCopyCredsBtn.textContent = 'Copy Access Info'; }, 1500);
-  });
-
-  els.trackSaveCredsBtn.addEventListener('click', () => {
-    if (!state.tracking.createdCampaign) return;
-    const blob = new Blob([formatCampaignAccessText(state.tracking.createdCampaign)], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'qr-campaign-access.txt';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-
-  els.analyticsFetchBtn.addEventListener('click', async () => {
-    els.analyticsError.hidden = true;
-    const token = els.analyticsTokenInput.value.trim();
-    const managementSecret = els.analyticsSecretInput.value.trim();
-    if (!token || !managementSecret) {
-      els.analyticsError.textContent = 'Enter both the tracking token/URL and management secret.';
-      els.analyticsError.hidden = false;
-      return;
-    }
-
-    els.analyticsFetchBtn.disabled = true;
-    els.analyticsFetchBtn.textContent = 'Loading...';
-    try {
-      const resp = await fetch('./api.php?action=analytics', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, managementSecret }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Unable to load analytics.');
-      }
-      state.tracking.lastAnalytics = data;
-      els.statCampaignName.textContent = data.campaign.campaignName;
-      els.statSourceChannel.textContent = data.campaign.sourceChannel;
-      els.statTotalScans.textContent = String(data.totalScans);
-      els.statCreatedAt.textContent = data.campaign.createdAt;
-      els.statDestinationUrl.textContent = data.campaign.destinationUrl;
-      els.statDevMobile.textContent = String(data.devices.mobile ?? 0);
-      els.statDevTablet.textContent = String(data.devices.tablet ?? 0);
-      els.statDevDesktop.textContent = String(data.devices.desktop ?? 0);
-      els.statDevUnknown.textContent = String(data.devices.unknown ?? 0);
-
-      els.analyticsDailyBody.innerHTML = '';
-      if (Array.isArray(data.daily) && data.daily.length > 0) {
-        for (const row of data.daily) {
-          const tr = document.createElement('tr');
-          const tdDate = document.createElement('td');
-          tdDate.textContent = row.date;
-          const tdScans = document.createElement('td');
-          tdScans.textContent = String(row.scans);
-          tr.appendChild(tdDate);
-          tr.appendChild(tdScans);
-          els.analyticsDailyBody.appendChild(tr);
-        }
-        els.analyticsDailyWrap.hidden = false;
-      } else {
-        els.analyticsDailyWrap.hidden = true;
-      }
-
-      els.analyticsResults.hidden = false;
-      els.analyticsCsvBtn.hidden = false;
-    } catch (err) {
-      els.analyticsResults.hidden = true;
-      els.analyticsCsvBtn.hidden = true;
-      els.analyticsError.textContent = err instanceof Error ? err.message : 'Unable to load analytics.';
-      els.analyticsError.hidden = false;
-    } finally {
-      els.analyticsFetchBtn.disabled = false;
-      els.analyticsFetchBtn.textContent = 'View Analytics';
-    }
-  });
-
-  els.analyticsCsvBtn.addEventListener('click', () => {
-    const data = state.tracking.lastAnalytics;
-    if (!data) return;
-    const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [
-      ['Campaign Name', 'Source / Channel', 'Destination URL', 'Created At', 'Total Scans', 'Mobile', 'Tablet', 'Desktop', 'Unknown'],
-      [
-        data.campaign.campaignName,
-        data.campaign.sourceChannel,
-        data.campaign.destinationUrl,
-        data.campaign.createdAt,
-        data.totalScans,
-        data.devices.mobile ?? 0,
-        data.devices.tablet ?? 0,
-        data.devices.desktop ?? 0,
-        data.devices.unknown ?? 0,
-      ],
-      [],
-      ['Date (UTC)', 'Scans'],
-      ...(data.daily || []).map((d) => [d.date, d.scans]),
-    ];
-    const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'qr-campaign-analytics.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-}
-
-async function initTrackingHealth() {
-  try {
-    const resp = await fetch('./api.php?action=health');
-    if (resp.ok) {
-      const data = await resp.json();
-      state.tracking.configured = Boolean(data.trackingConfigured);
-    }
-  } catch {
-    state.tracking.configured = false;
-  } finally {
-    state.tracking.checked = true;
-    renderTrackingPanel();
-  }
 }
 
 renderNav();
 renderActiveForm();
-renderTrackingPanel();
 renderCustomizationControls();
 renderResolutionButtons();
 bindStaticEvents();
 renderPreviewNow();
-initTrackingHealth();

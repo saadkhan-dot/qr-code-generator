@@ -5,9 +5,27 @@ const HAS_SCHEME_REGEX = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
 const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_CHARS_REGEX = /^\+?[\d\s()-]+$/;
-// VPA local part: 2-256 chars [a-zA-Z0-9._-], handle: 3-64 chars [a-zA-Z0-9.-] (rejects incomplete 1-2 char handles like @ic)
+// VPA local part: 2-256 chars [a-zA-Z0-9._-]
 const UPI_VPA_LOCAL_REGEX = /^[a-zA-Z0-9_](?:[a-zA-Z0-9._-]{0,254}[a-zA-Z0-9_])?$/;
-const UPI_VPA_HANDLE_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{1,62}[a-zA-Z0-9])$/;
+
+export const SUPPORTED_UPI_HANDLES = new Set([
+  // Google Pay
+  'okaxis',
+  'okhdfcbank',
+  'okicici',
+  'oksbi',
+  // PhonePe
+  'ybl',
+  'ibl',
+  'axl',
+  // Paytm
+  'ptaxis',
+  'ptyes',
+  'ptsbi',
+  'pthdfc',
+  // BHIM
+  'upi',
+]);
 const UPI_AMOUNT_REGEX = /^\d+(?:\.\d{1,2})?$/;
 
 export const MAX_UPI_PAYEE_LENGTH = 80;
@@ -168,8 +186,8 @@ export function isValidUpiVpa(rawVpa) {
   if (parts.length !== 2) return false;
   const [local, handle] = parts;
   if (!local || !handle) return false;
-  if (local.includes('..') || handle.includes('..')) return false;
-  return UPI_VPA_LOCAL_REGEX.test(local) && UPI_VPA_HANDLE_REGEX.test(handle);
+  if (local.includes('..')) return false;
+  return UPI_VPA_LOCAL_REGEX.test(local) && SUPPORTED_UPI_HANDLES.has(handle.toLowerCase());
 }
 
 export function validateVcardInput(input) {
@@ -282,7 +300,7 @@ export function validateUpiInput(input) {
   if (!trimmedVpa) {
     fieldErrors.vpa = 'UPI ID (VPA) is required.';
   } else if (!isValidUpiVpa(trimmedVpa)) {
-    fieldErrors.vpa = 'Enter a valid UPI ID format (e.g., name@okaxis or merchant@oksbi).';
+    fieldErrors.vpa = 'Use a supported UPI handle (e.g., @okaxis, @okicici, @oksbi, @okhdfcbank, @ybl, @ibl, @axl, @ptaxis, @ptyes, @ptsbi, @pthdfc, or @upi).';
   }
 
   const trimmedPayee = input.payeeName.trim();
