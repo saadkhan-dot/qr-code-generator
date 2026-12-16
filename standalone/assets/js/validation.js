@@ -429,11 +429,14 @@ export function assessQrReliability(data, customization, exportResolution) {
   if (metrics.moduleSizePx < 8) {
     warnings.push(`At ${exportResolution} × ${exportResolution} px, each QR square is only ~${metrics.moduleSizePx} px wide. Choose 1024 px, 2048 px, or SVG so phone cameras can focus easily.`);
   }
-  if (customization.logo && customization.logo.sizePercent >= 18) {
-    warnings.push(`Your center logo covers ${customization.logo.sizePercent}% of the code. If scanning feels slow, reduce the logo size toward 15%.`);
+  if (customization.logo && Number(customization.logo.sizePercent) >= 15) {
+    warnings.push('Your center logo is at 15% (the maximum safe size). If scanning feels slow, reduce the logo size toward 10%.');
   }
   if (customization.dotStyle !== 'square' && (customization.logo !== null || metrics.version >= 8)) {
     warnings.push('Rounded or dotted shapes combined with a logo or dense text can lower camera tolerance. Switch to Square dots or test with a phone before printing.');
+  }
+  if (customization.cornerSquareStyle !== 'square') {
+    warnings.push('Rounded or dotted corner frames reduce finder-pattern tolerance in some scanners (especially with Dots or a center logo). Use Square corner frames for maximum scan reliability.');
   }
 
   return { contrast, metrics, warnings };

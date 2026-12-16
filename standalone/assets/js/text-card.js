@@ -40,7 +40,7 @@ export async function buildTextCardSvg(
 
   const headingLines = heading ? wrapText(heading, 26, 2) : [];
   const introLines = intro ? wrapText(intro, 42, 2) : [];
-  const snippet = buildTextPreviewSnippet(payload, 96);
+  const snippet = buildTextPreviewSnippet(payload, 56);
   const snippetLines = snippet ? wrapText(snippet, 42, 2) : [];
 
   const cardX = 60;
@@ -99,13 +99,14 @@ export async function buildTextCardSvg(
   if (snippetLines.length > 0) {
     const boxW = cardW - 140;
     const boxX = centerX - boxW / 2;
-    const boxH = snippetLines.length * 32 + 28;
+    const boxH = snippetLines.length * 32 + 50;
     metaElements.push(
-      `<rect x="${boxX}" y="${metaY - 12}" width="${boxW}" height="${boxH}" rx="16" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2" />`
+      `<rect x="${boxX}" y="${metaY - 12}" width="${boxW}" height="${boxH}" rx="16" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2" />`,
+      `<text x="${centerX}" y="${metaY + 12}" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" letter-spacing="1.5" fill="#64748b">MESSAGE SUMMARY</text>`
     );
     snippetLines.forEach((line, index) => {
       metaElements.push(
-        `<text x="${centerX}" y="${metaY + 20 + index * 32}" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="500" fill="#0f172a">${escapeXml(line)}</text>`
+        `<text x="${centerX}" y="${metaY + 42 + index * 32}" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="500" fill="#0f172a">${escapeXml(line)}</text>`
       );
     });
   }

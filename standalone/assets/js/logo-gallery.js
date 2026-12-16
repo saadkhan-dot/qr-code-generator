@@ -1,3 +1,5 @@
+import { clampLogoSize, DEFAULT_LOGO_SIZE_PERCENT } from './customization.js';
+
 export const LOGO_CATEGORIES = [
   'Social Media',
   'Business',
@@ -154,11 +156,11 @@ export function filterLogoGallery(category, query) {
   });
 }
 
-export function createLogoFromGalleryItem(item, sizePercent = 15) {
+export function createLogoFromGalleryItem(item, sizePercent = DEFAULT_LOGO_SIZE_PERCENT) {
   return {
     dataUrl: item.dataUrl,
     fileName: `${item.name} (Gallery)`,
-    sizePercent,
+    sizePercent: clampLogoSize(sizePercent),
     galleryId: item.id,
   };
 }

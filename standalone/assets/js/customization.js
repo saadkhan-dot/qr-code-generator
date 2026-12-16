@@ -1,6 +1,6 @@
 export const DEFAULT_LOGO_SIZE_PERCENT = 15;
 export const MIN_LOGO_SIZE_PERCENT = 10;
-export const MAX_LOGO_SIZE_PERCENT = 20;
+export const MAX_LOGO_SIZE_PERCENT = 15;
 export const MAX_LOGO_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_LOGO_RAW_DIMENSION = 8192;
 export const MAX_LOGO_PIXEL_COUNT = 25_000_000;

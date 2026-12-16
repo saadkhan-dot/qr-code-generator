@@ -224,7 +224,7 @@ declare(strict_types=1);
                     <label for="logo-size-slider" class="field-label">Logo Size</label>
                     <span id="logo-size-label" class="mono-badge">15%</span>
                   </div>
-                  <input id="logo-size-slider" type="range" min="10" max="20" step="1" value="15" class="range-input" />
+                  <input id="logo-size-slider" type="range" min="10" max="15" step="1" value="15" class="range-input" />
                 </div>
                 <p class="inline-alert inline-alert-warn">
                   Logos can reduce QR scannability. Error correction is automatically set to High (H); test with a scanner before printing.
@@ -232,6 +232,135 @@ declare(strict_types=1);
               </div>
 
               <p id="logo-error-msg" class="field-error" role="alert" hidden></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Optional Scan Tracking & Campaign Attribution (URL & Google Review only) -->
+        <div id="tracking-panel" class="card custom-card" hidden>
+          <div class="mode-row">
+            <div>
+              <h2 class="sub-heading">Scan Tracking &amp; Attribution</h2>
+              <p class="sub-desc">Optional dynamic redirect link to count scans by campaign and source.</p>
+            </div>
+            <div class="segmented" role="radiogroup" aria-label="Tracking Mode">
+              <button type="button" id="track-mode-static" role="radio" aria-checked="true" class="seg-btn is-active">
+                Static QR
+              </button>
+              <button type="button" id="track-mode-dynamic" role="radio" aria-checked="false" class="seg-btn">
+                Track Scans
+              </button>
+            </div>
+          </div>
+
+          <div id="tracking-body" class="tracking-body" hidden>
+            <p id="tracking-health-banner" class="inline-alert inline-alert-warn" hidden></p>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <div class="field-head">
+                  <label for="track-campaign-name" class="field-label">Campaign Name <span class="req-star" aria-hidden="true">*</span></label>
+                </div>
+                <input id="track-campaign-name" type="text" maxlength="120" placeholder="e.g., Diwali Promotion" class="input-text" />
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="track-source-channel" class="field-label">Source / Channel <span class="req-star" aria-hidden="true">*</span></label>
+                </div>
+                <input id="track-source-channel" type="text" maxlength="80" list="track-source-suggestions" placeholder="e.g., Instagram, Printed Poster" class="input-text" />
+                <datalist id="track-source-suggestions">
+                  <option value="Instagram"></option>
+                  <option value="Printed Poster"></option>
+                  <option value="Store Counter"></option>
+                  <option value="WhatsApp"></option>
+                  <option value="Flyer"></option>
+                </datalist>
+              </div>
+            </div>
+
+            <div class="tracking-actions">
+              <button type="button" id="create-trackable-btn" class="btn-primary">Create Trackable QR</button>
+            </div>
+            <p id="track-create-error" class="field-error" role="alert" hidden></p>
+
+            <div id="track-created-box" class="track-created-box" hidden>
+              <div class="block-head">
+                <span class="field-label">Trackable Campaign Ready</span>
+                <div class="track-btn-row">
+                  <button type="button" id="track-copy-creds-btn" class="btn-outline-xs">Copy Access Info</button>
+                  <button type="button" id="track-save-creds-btn" class="btn-outline-xs">Save .txt</button>
+                </div>
+              </div>
+              <p class="track-kv"><strong>QR Redirect URL:</strong> <span id="track-created-url" class="mono-inline"></span></p>
+              <p class="track-kv"><strong>Original Destination:</strong> <span id="track-created-dest" class="mono-inline"></span></p>
+              <p class="track-kv"><strong>Management Secret:</strong> <span id="track-created-secret" class="mono-inline"></span></p>
+              <p class="inline-alert inline-alert-warn">
+                Save this management secret now. Losing it means losing access to this campaign&apos;s analytics.
+              </p>
+            </div>
+
+            <div class="export-section-divider"></div>
+
+            <div id="analytics-lookup-panel" class="analytics-panel">
+              <div class="block-head">
+                <span class="block-label">Campaign Analytics</span>
+                <button type="button" id="analytics-csv-btn" class="btn-outline-xs" hidden>Export CSV</button>
+              </div>
+              <div class="field-grid-2">
+                <div class="field">
+                  <label for="analytics-token-input" class="field-label">Tracking URL or Token</label>
+                  <input id="analytics-token-input" type="text" placeholder="Paste redirect.php?t=... or token" class="input-mono" />
+                </div>
+                <div class="field">
+                  <label for="analytics-secret-input" class="field-label">Management Secret</label>
+                  <input id="analytics-secret-input" type="password" placeholder="Enter management secret" class="input-mono" autocomplete="off" />
+                </div>
+              </div>
+              <div class="tracking-actions">
+                <button type="button" id="analytics-fetch-btn" class="btn-secondary">View Analytics</button>
+              </div>
+              <p id="analytics-error" class="field-error" role="alert" hidden></p>
+
+              <div id="analytics-results" class="analytics-results" hidden>
+                <div class="analytics-summary-grid">
+                  <div class="analytics-stat">
+                    <span class="stat-label">Campaign</span>
+                    <strong id="stat-campaign-name"></strong>
+                  </div>
+                  <div class="analytics-stat">
+                    <span class="stat-label">Source / Channel</span>
+                    <strong id="stat-source-channel"></strong>
+                  </div>
+                  <div class="analytics-stat">
+                    <span class="stat-label">Total Scans</span>
+                    <strong id="stat-total-scans">0</strong>
+                  </div>
+                  <div class="analytics-stat">
+                    <span class="stat-label">Created</span>
+                    <strong id="stat-created-at"></strong>
+                  </div>
+                </div>
+                <p class="track-kv"><strong>Destination:</strong> <span id="stat-destination-url" class="mono-inline"></span></p>
+                <p class="track-kv">
+                  <strong>Devices:</strong>
+                  Mobile <span id="stat-dev-mobile">0</span> &bull;
+                  Tablet <span id="stat-dev-tablet">0</span> &bull;
+                  Desktop <span id="stat-dev-desktop">0</span> &bull;
+                  Unknown <span id="stat-dev-unknown">0</span>
+                </p>
+                <div id="analytics-daily-wrap" class="analytics-daily-wrap" hidden>
+                  <table class="analytics-table">
+                    <thead>
+                      <tr><th>Date (UTC)</th><th>Scans</th></tr>
+                    </thead>
+                    <tbody id="analytics-daily-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <p class="hint-text">
+                Privacy &amp; Attribution: QR Studio records aggregate scan counts, UTC date, and broad device category only (no GPS, raw IP, or personal identity). Source attribution comes from creating a separate QR link per channel.
+              </p>
             </div>
           </div>
         </div>
@@ -386,7 +515,10 @@ declare(strict_types=1);
 
               <div id="text-card-footer" class="upi-card-footer" hidden>
                 <p class="upi-card-eyebrow">SCAN TO READ</p>
-                <div id="text-card-snippet" class="text-card-snippet"></div>
+                <div class="text-card-snippet">
+                  <span class="text-card-summary-label">Message Summary</span>
+                  <div id="text-card-snippet"></div>
+                </div>
                 <div class="upi-card-divider"></div>
                 <p class="review-card-subfooter">Scan to view the full message.</p>
               </div>
